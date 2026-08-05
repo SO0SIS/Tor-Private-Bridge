@@ -10,9 +10,9 @@ One-command setup for a personal Tor bridge with obfs4 and WebTunnel on Ubuntu.
 ## DNS Record
 Create an A record for your subdomain:
 
-| Type | Name   | Value             | TTL  |
-|------|--------|-------------------|------|
-| A    | bridge | YOUR_SERVER_IP    | 3600 |
+| Type | Name   | Value             |
+|------|--------|-------------------|
+| A    | bridge | YOUR_SERVER_IP    |
 
 
 ## Install

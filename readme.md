@@ -29,4 +29,3 @@ curl -O -L https://github.com/Delta-Kronecker/Tor-Private-Bridge/raw/refs/heads/
 
 ## Bridge lines
 After setup, you get two bridge addresses ready to use.
-```

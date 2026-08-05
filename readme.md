@@ -14,6 +14,8 @@ Create an A record for your subdomain:
 |------|--------|-------------------|
 | A    | bridge | YOUR_SERVER_IP    |
 
+Proxy: OFF
+
 
 ## Install
 

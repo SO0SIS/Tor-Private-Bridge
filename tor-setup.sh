@@ -132,6 +132,8 @@ fi
 chmod +x /usr/local/bin/dnstt-server /usr/local/bin/dnstt-client
 
 log "Nginx + SSL..."
+PUBLIC_IP=$(curl -4 -s --max-time 5 https://api.ipify.org || curl -4 -s --max-time 5 https://icanhazip.com)
+[[ -z "$PUBLIC_IP" ]] && die "No public IP"
 rm -rf /etc/nginx/sites-enabled/* /etc/nginx/sites-available/*
 mkdir -p /var/www/tor-camouflage
 echo "<html><body><h1>Welcome</h1></body></html>" > /var/www/tor-camouflage/index.html
@@ -140,12 +142,32 @@ server { listen 80; server_name $DOMAIN; }
 NGX
 ln -sf /etc/nginx/sites-available/bridge /etc/nginx/sites-enabled/bridge
 nginx -t && systemctl reload nginx
-certbot --non-interactive --agree-tos --email "$EMAIL" --no-eff-email --nginx -d "$DOMAIN" >/dev/null 2>&1
 
 SECRET_PATH=$(tr -dc 'a-zA-Z0-9' < /dev/urandom | head -c 24)
 log "Secret: $SECRET_PATH"
 
-cat > /etc/nginx/sites-available/bridge <<NGX
+# WebTunnel needs a real TLS certificate. Let's Encrypt only issues one if
+# $DOMAIN already resolves to this server and TCP/80 is reachable, so this
+# can legitimately fail on a fresh setup -- capture the reason instead of
+# discarding it, and keep the other two transports working regardless.
+WEBTUNNEL_OK=0
+CERTBOT_LOG=/var/log/certbot-bridge.log
+if certbot --non-interactive --agree-tos --email "$EMAIL" --no-eff-email --nginx -d "$DOMAIN" >"$CERTBOT_LOG" 2>&1; then
+    :
+fi
+if [[ -f "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ]]; then
+    WEBTUNNEL_OK=1
+    log "TLS certificate obtained for $DOMAIN."
+else
+    log "WARNING: could not obtain a TLS certificate for $DOMAIN -- WebTunnel will be skipped."
+    log "Reason (last lines of $CERTBOT_LOG):"
+    tail -n 12 "$CERTBOT_LOG" 2>/dev/null | sed 's/^/  /' || true
+    log "Common causes: $DOMAIN does not yet resolve to $PUBLIC_IP, or TCP/80 is blocked."
+    log "Fix DNS/port 80, then re-run; obfs4 and dnstt are unaffected."
+fi
+
+if [[ "$WEBTUNNEL_OK" -eq 1 ]]; then
+    cat > /etc/nginx/sites-available/bridge <<NGX
 server {
     listen 443 ssl http2;
     listen [::]:443 ssl http2;
@@ -176,10 +198,12 @@ server {
     }
 }
 NGX
-nginx -t && systemctl reload nginx
-
-PUBLIC_IP=$(curl -4 -s --max-time 5 https://api.ipify.org || curl -4 -s --max-time 5 https://icanhazip.com)
-[[ -z "$PUBLIC_IP" ]] && die "No public IP"
+    nginx -t && systemctl reload nginx || log "WARNING: nginx reload failed; check 'nginx -t'."
+else
+    # Keep serving plain HTTP only; hearing nothing on 443 is better than a
+    # config that refuses to load and takes the whole web server down.
+    log "nginx left on the port-80 configuration."
+fi
 
 log "IP: $PUBLIC_IP"
 
@@ -197,9 +221,16 @@ ContactInfo $EMAIL
 Nickname $NICKNAME
 ServerTransportPlugin obfs4 exec /usr/bin/obfs4proxy
 ServerTransportListenAddr obfs4 0.0.0.0:4443
+TORE
+# Only advertise WebTunnel when its TLS front end actually came up.
+if [[ "$WEBTUNNEL_OK" -eq 1 ]]; then
+    cat >> /etc/tor/torrc <<TORE
 ServerTransportPlugin webtunnel exec /usr/local/bin/webtunnel-server
 ServerTransportListenAddr webtunnel 127.0.0.1:15000
 ServerTransportOptions webtunnel url=https://$DOMAIN/$SECRET_PATH
+TORE
+fi
+cat >> /etc/tor/torrc <<TORE
 RelayBandwidthRate 31 MBytes
 RelayBandwidthBurst 35 MBytes
 MaxMemInQueues 4096 MB
@@ -302,8 +333,14 @@ echo ""
 echo "obfs4 bridge:"
 echo "$OFS4"
 echo ""
-echo "WebTunnel bridge:"
-echo "$WT"
+if [[ "$WEBTUNNEL_OK" -eq 1 ]]; then
+    echo "WebTunnel bridge:"
+    echo "$WT"
+else
+    echo "WebTunnel bridge: NOT CONFIGURED (no TLS certificate for $DOMAIN)."
+    echo "  Fix: point $DOMAIN at $PUBLIC_IP, ensure TCP/80 is reachable,"
+    echo "  then re-run this script. See /var/log/certbot-bridge.log."
+fi
 echo ""
 echo "------------------------------------------------------------"
 echo "  DNS records to add at your registrar (required for dnstt)"

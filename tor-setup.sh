@@ -115,8 +115,11 @@ cd "$TMPDIR"
 git clone -q https://gitlab.torproject.org/tpo/anti-censorship/pluggable-transports/webtunnel.git
 cd webtunnel/main/server
 go build -o webtunnel-server .
-cp webtunnel-server /usr/local/bin/
-chmod +x /usr/local/bin/webtunnel-server
+# Install atomically: on a re-run tor is already executing the old binary, so
+# writing to that path directly fails with "Text file busy". Move the new binary
+# into place instead, which works whether or not the old one is running.
+install -m 0755 webtunnel-server /usr/local/bin/webtunnel-server.new \
+    && mv -f /usr/local/bin/webtunnel-server.new /usr/local/bin/webtunnel-server
 cd / && rm -rf "$TMPDIR"
 
 log "Building dnstt (server + client)..."
@@ -127,8 +130,14 @@ else
     rm -rf /opt/dnstt
     git clone -q https://www.bamsoftware.com/git/dnstt.git /opt/dnstt || die "dnstt clone failed."
 fi
-( cd /opt/dnstt/dnstt-server && go build -o /usr/local/bin/dnstt-server . ) || die "dnstt-server build failed."
-( cd /opt/dnstt/dnstt-client && go build -o /usr/local/bin/dnstt-client . ) || die "dnstt-client build failed."
+# Build to a temp name then move into place: on re-runs dnstt.service is
+# already executing the old binary and a direct overwrite fails (text file busy).
+( cd /opt/dnstt/dnstt-server && go build -o /usr/local/bin/dnstt-server.new . ) || die "dnstt-server build failed."
+( cd /opt/dnstt/dnstt-client && go build -o /usr/local/bin/dnstt-client.new . ) || die "dnstt-client build failed."
+# Stop the service so the old binary is not held open while we swap it.
+systemctl stop dnstt 2>/dev/null || true
+mv -f /usr/local/bin/dnstt-server.new /usr/local/bin/dnstt-server
+mv -f /usr/local/bin/dnstt-client.new /usr/local/bin/dnstt-client
 chmod +x /usr/local/bin/dnstt-server /usr/local/bin/dnstt-client
 
 log "Nginx + SSL..."

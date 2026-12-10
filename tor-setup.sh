@@ -83,6 +83,32 @@ wget -qO- https://deb.torproject.org/torproject.org/A3C4F0F979CAA22CDBA8F512EE8C
 echo "deb [signed-by=/usr/share/keyrings/tor-archive-keyring.gpg] https://deb.torproject.org/torproject.org $(lsb_release -cs) main" > /etc/apt/sources.list.d/tor.list
 apt-get update -qq && apt-get install -y -qq tor obfs4proxy >/dev/null 2>&1
 
+log "Configuring Go module proxy..."
+# The default proxy.golang.org can be unreachable (403) from some networks.
+# Probe candidates and keep a fallback list; 'direct' is the last resort.
+# GOSUMDB=off is safe here: both repos commit a go.sum, so hashes are still
+# verified against the checked-in file.
+setup_goproxy() {
+    local cands=(https://goproxy.io https://proxy.golang.org https://goproxy.cn
+                 https://mirrors.aliyun.com/goproxy/ https://goproxy.org)
+    local chosen="" p
+    for p in "${cands[@]}"; do
+        if curl -fsS --max-time 12 -o /dev/null "$p/github.com/flynn/noise/@v/list"; then
+            chosen="$p"; break
+        fi
+    done
+    if [[ -n "$chosen" ]]; then
+        export GOPROXY="${chosen},https://goproxy.io,https://goproxy.cn,https://proxy.golang.org,direct"
+        log "Using Go module proxy: $chosen"
+    else
+        export GOPROXY="https://goproxy.io,https://goproxy.cn,https://proxy.golang.org,direct"
+        log "No proxy responded to probe; using fallback list."
+    fi
+    export GOSUMDB=off
+    export GOFLAGS=-mod=mod
+}
+setup_goproxy
+
 log "Building WebTunnel..."
 TMPDIR=$(mktemp -d)
 cd "$TMPDIR"

@@ -20,17 +20,28 @@ ensure_go() {
     else
         log "Go not found; installing..."
     fi
-    local gover arch
-    gover=$(curl -fsSL --max-time 20 "https://go.dev/VERSION?m=text" | head -n1)
-    [[ -z "$gover" ]] && gover="go1.22.12"
+    local gover arch url ok=0
+    gover=$(curl -fsSL --max-time 20 "https://go.dev/VERSION?m=text" 2>/dev/null | head -n1)
+    # Fall back to a known-good pinned release if the version endpoint is blocked/garbled.
+    [[ "$gover" =~ ^go[0-9]+\.[0-9]+ ]] || gover="go1.22.12"
     case "$(uname -m)" in
         x86_64|amd64) arch=amd64 ;;
         aarch64|arm64) arch=arm64 ;;
         *) die "Unsupported CPU architecture: $(uname -m)" ;;
     esac
-    log "Downloading $gover (linux-$arch)..."
-    curl -fsSL --max-time 300 "https://go.dev/dl/${gover}.linux-${arch}.tar.gz" -o /tmp/go.tgz \
-        || die "Go download failed. Install Go >= ${need_major}.${need_minor} manually and re-run."
+    log "Downloading Go toolchain (linux-$arch), version $gover..."
+    # Try several sources: go.dev redirects to dl.google.com; some networks
+    # block one or the other, so fall through the list before giving up.
+    for url in \
+        "https://dl.google.com/go/${gover}.linux-${arch}.tar.gz" \
+        "https://go.dev/dl/${gover}.linux-${arch}.tar.gz" \
+        "https://golang.google.cn/dl/${gover}.linux-${arch}.tar.gz" \
+        "https://mirrors.aliyun.com/golang/${gover}.linux-${arch}.tar.gz" \
+        "https://mirrors.ustc.edu.cn/golang/${gover}.linux-${arch}.tar.gz" ; do
+        log "  trying $url"
+        if curl -fsSL --max-time 300 "$url" -o /tmp/go.tgz; then ok=1; break; fi
+    done
+    [[ "$ok" -eq 1 ]] || die "Go download failed from all mirrors. Install Go >= ${need_major}.${need_minor} manually and re-run."
     rm -rf /usr/local/go
     tar -C /usr/local -xzf /tmp/go.tgz || die "Go extraction failed."
     rm -f /tmp/go.tgz

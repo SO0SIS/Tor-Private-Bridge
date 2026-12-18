@@ -41,7 +41,7 @@ delegation is live.
 ## Install
 
 ```bash
-curl -O -L https://github.com/Delta-Kronecker/Tor-Private-Bridge/raw/refs/heads/main/tor-setup.sh && sudo bash tor-setup.sh
+curl -O -L https://github.com/SO0SIS/Tor-Private-Bridge/raw/refs/heads/main/tor-setup.sh && sudo bash tor-setup.sh
 ```
 
 The script prompts for: domain, email, nickname, and the dnstt tunnel zone label.
